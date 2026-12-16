@@ -1,0 +1,12 @@
+# Reference implementation and benchmark
+
+The extractor and optional private exporter preserve the extraction and export approach used successfully on a digitally engraved 11-page solo-piano arrangement. They are **not** drop-in general-purpose music recognition. Dependencies: Python 3, PyMuPDF (`fitz`), mido for MIDI; the independent comparator uses only the standard library.
+
+`helsinki_extract.py INPUT.pdf EVENTS.json` uses Helsinki font names, glyphs (`œ`, `˙`, `‰`, `≈`, `Œ`, `∑`, flags, dots), a fixed staff half-space of 2.4094 PDF points, clef-specific offsets, straight full-grand-staff barlines, filled polygon beams and numeric duplet labels. It assumes treble/bass, one voice per staff and 6/8. It may find empty regions or fail on differing layouts. All these constants and assumptions need recalibration for a new PDF; start with page images and glyph inspection. In particular, add whole notes, accidentals, other tuplet ratios, grace notes, multiple voices, mid-score changes and cross-staff events when present.
+
+`case_export.py INPUT.pdf EVENTS.json OUTPUT_PREFIX` is a score-specific, hash-guarded reference that includes hand-verified metadata, key, tempo, repeat locations and specific tie/fermata fixes. It stays outside Git because it contains per-score corrections. It writes MusicXML and MIDI. Never transfer its score-specific fixes to a different piece. For new scores write an exporter based on the inferred events and actual source. The previous hybrid merge was a separate manual verification step (see SKILL.md); there is intentionally no blind automatic merge.
+
+## Regression case (source not bundled)
+User-supplied 11-page engraved piano PDF: 131 bars, E major, 6/8, 35 duplet groups, 2123 pitched noteheads in vector extraction. Both staves passed duration validation in every bar. An independently supplied Audiveris MXL had 2121 pitched noteheads; agreement on pitch content in 130/131 bars, and on pitch/onset/duration in 105/131 bars. Audiveris missed the duplets and two pitches in a single bar, but recognized 11 hairpins that the vector method missed, and an additional verified staccato. These figures are agreement/structural validation, not a fully adjudicated accuracy benchmark. The prior hybrid kept the vector pitches/timing, copied compatible beaming, added verified hairpins/staccato. It was not auditioned throughout or tested in MuseScore.
+
+Sources for optional CLI: https://audiveris.github.io/audiveris/_pages/guides/advanced/cli/

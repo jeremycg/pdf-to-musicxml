@@ -1,0 +1,31 @@
+# Keep new inputs, exports and unfamiliar file formats private by default.
+# Only project documentation, source and synthetic tests belong in Git.
+*
+!/.gitignore
+!/README.md
+!/CHANGELOG.md
+!/SKILL.md
+!/requirements.txt
+!/profiles/
+!/profiles/**/
+!/profiles/**/*.md
+!/profiles/**/*.py
+!/references/
+!/references/*.md
+!/references/*.py
+!/scripts/
+!/scripts/*.py
+!/scripts/*.sh
+!/tests/
+!/tests/*.md
+!/tests/test_*.py
+
+# This local reference contains fixes for an individual purchase.
+/references/case_export.py
+
+# Keep whole job folders private even if they include scripts and notes.
+scores/
+inputs/
+outputs/
+jobs/
+private/
