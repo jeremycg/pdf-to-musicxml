@@ -22,13 +22,13 @@ From the project root, with Python 3 and venv installed, run
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-python3 -m unittest discover -s tests -v
+.venv/bin/python -m unittest discover -s tests -v
 mkdir -p scores outputs
 .venv/bin/python scripts/inspect_pdf.py scores/example.pdf
 ```
 
 See [Linux setup](references/linux-setup.md) for Audiveris. The comparator
-and synthetic tests run with the Python standard library alone.
+runs with the Python standard library. MIDI tests need mido from the virtual environment.
 
 ## Compare independent attempts
 
@@ -49,3 +49,95 @@ python3 scripts/compare_xml.py outputs/example/direct.musicxml \
 Agreement measures how often the two attempts match. Either can be wrong.
 Turn confirmed recurring errors into synthetic tests and reusable profile
 changes. Keep the source, private benchmark and per-score audit trail local.
+
+## Optional scripted GPT review
+
+Use `scripts/score_review.py` from the project root with the virtual environment
+active. It has three inference roles and a local comparison command. For
+background on the CLI see [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode).
+The integration targets Codex CLI 0.178.0. Check `codex login status` for a
+ChatGPT login. The wrapper removes API key environment variables and refuses
+API-key login. Live requests consume Codex usage.
+
+**Data sharing is opt-in.** Without `--send`, a miss writes a private preview
+in `outputs/review/previews/`. Check the exact image and prompt there. A page
+can contain personal watermarks. Crop to the minimum necessary region. Adding
+`--send` authorizes a live request to Codex with those pixels and prompt data
+when the result is missing. The original PDF stays on disk. Use `--clip`
+with left, top, right and bottom coordinates in PDF points from the top left.
+Without a clip, the entire selected page is rendered. Page and measure ordinals
+start at 1.
+
+### Read, compare and review
+
+These examples use placeholders. Select a view containing complete measures
+and include the clefs and key if possible. Adjust the ordinal and count to
+match the view. Start with a small system.
+
+```sh
+source .venv/bin/activate
+python scripts/score_review.py transcribe scores/example.pdf \
+    --page 1 --clip 30 90 560 225 --first 1 --count 4
+```
+
+After reviewing the preview, repeat with `--send` if authorized. The command
+prints a JSON path. Use that path for `$reading` below. It contains the
+independent pitch and rhythm baseline including chords, rests and graces.
+It is an intermediate reading for review. Keep the full notation and MIDI
+export separate.
+
+```sh
+python scripts/score_review.py compare --a "$reading" --b outputs/example/audiveris.mxl
+python scripts/score_review.py adjudicate scores/example.pdf \
+    --page 1 --clip 30 90 180 225 --measure 1 \
+    --a "$reading" --b outputs/example/audiveris.mxl
+```
+
+Both candidates can be single-part MusicXML, MXL or transcription results.
+Check ordinal alignment before interpreting differences. The local comparison
+reports unmatched measures separately. It considers staff, onset, duration,
+chord grouping, pitch spelling and grace order. It ignores voice numbering,
+ties and expression. Adjudication receives only the selected measure's event
+lists labelled A and B alongside the image. Review the suggested verdict
+against the PDF. No edits are applied automatically.
+
+To suggest general fixes from reviewed cases, pass adjudication JSON paths.
+Only the verdict, issue and evidence text are included. Inspect these for
+identifying details before adding `--send`.
+
+```sh
+python scripts/score_review.py engineer "$decision1" "$decision2"
+```
+
+### Repeatability
+
+Each new inference runs in a temporary directory with a fresh ephemeral
+session and a read-only command sandbox. Prompts and output schemas are
+versioned in `scripts/review_tasks.py`. The inference backend in
+`scripts/inference.py` validates results before caching them under
+`outputs/review/<role>/`. The cache key covers the prompt, selected image,
+schema, backend, CLI version and requested model. Pin `--model` for comparisons
+because the CLI default may change. Use `--timeout` to set a time limit in
+seconds. A valid cache hit needs no model call. Use `--refresh --send` for a
+new observation. Changed prior responses stay in the role's `history/` folder.
+
+
+## Export a reviewed piano score
+
+```sh
+.venv/bin/python scripts/piano_midi.py outputs/example/reviewed.musicxml outputs/example/practice.mid
+```
+
+Use a single two-staff piano part with complete measures. Each staff has a
+track and each voice has a channel so overlapping notes can release separately.
+The exporter checks staff duration and ties. It uses exact 480 PPQ ticks and
+supports one D.S. al Coda marked by matching MusicXML sound targets. Put
+segno and coda at the start of their bars, To Coda and D.S. at the end.
+Restate tempo and meter at jump destinations when needed. A two-group,
+three-stroke tremolo can occupy an entire staff for one measure.
+
+This is practice playback. Place tempo, dynamics and meter changes at bar
+starts. Hairpins and accents use approximate velocities. Pedal, arpeggiation,
+fermata holds and tempo text are omitted. Write out other repeats first.
+Use a notation application for grace notes, partial bars, mid-bar changes
+or more complex navigation. Check the playback order against the source.

@@ -15,7 +15,7 @@ def load(path):
  if root.tag!='score-partwise':raise ValueError('Only score-partwise MusicXML supported')
  return root
 
-def read(root):
+def read(root, *, include_grace=False):
  bars={};issues=[];warnings=[]
  for pi,part in enumerate(root.findall('part'),1):
   div=1;meter={};staves=1
@@ -35,12 +35,16 @@ def read(root):
      last=None
      if pos<0:issues.append([pi,num,'negative cursor',str(pos)])
     if e.tag!='note':continue
-    if e.find('grace') is not None:continue
+    grace=e.find('grace') is not None
+    if grace and not include_grace:continue
     staff=e.findtext('staff','1');voice=e.findtext('voice','1');d=F(e.findtext('duration','0'))/div;chord=e.find('chord') is not None
     if chord and last is None:issues.append([pi,num,'orphan chord']);t=pos
     else:t=last if chord else pos
     if not chord:last=t;pos+=d
     pitch=e.find('pitch');p=None if pitch is None else (pitch.findtext('step'),str(F(pitch.findtext('alter','0'))),pitch.findtext('octave'))
+    if grace:
+     events.append((staff,t,F(0),p,e))
+     continue
     if d<=0:issues.append([pi,num,'nonpositive duration',staff,voice])
     coverage[staff].append((t,t+d));events.append((staff,t,d,p,e))
    for s in map(str,range(1,staves+1)):

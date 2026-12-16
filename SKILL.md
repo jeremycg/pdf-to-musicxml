@@ -16,6 +16,9 @@ Prefer a local Linux environment (including WSL2 Ubuntu) with the agent, reposit
 
 Bootstrap dependencies once in a local `.venv` using `python -m pip install -r requirements.txt`. Check existing tools before installing, and log tool versions and extraction profile version. Install missing Audiveris in the local Linux environment as part of the requested workflow where permissions/network policy allow; request approval only when required by the host, and do not attempt to bypass sandbox, sudo or network restrictions. Never install on the user's Windows host from WSL without explicit permission. Do not claim installation or local-machine access in a cloud-only environment. Avoid repeated installation attempts after a concrete blocker.
 
+### Optional Codex review
+See the README for `scripts/score_review.py`. Use local previews by default. Only send selected image and prompt data when authorized. For independent visual benchmarks, save a transcription before supplying any candidates. Compare aligned ordinals locally and review disputes against the original. Treat model decisions and proposed regression tests as suggestions. Keep private data out of reusable code.
+
 ## 1. Inspect and choose a route
 - Render the original pages at useful resolution (e.g. PyMuPDF at 2–3x); inspect the first page, representative complex bars and final page. Count systems and measures; record clefs, key/meter changes, pickups, repeats, tempo, notation font and layout. Never assume that all scores share a font, key, geometry or meter.
 - Run `python scripts/inspect_pdf.py INPUT.pdf`. Music glyphs in text traces and vector staff lines/stems indicate a vector-first candidate. Image-only pages, unmapped glyphs or outlined fonts may require another vector mapping or OMR.
