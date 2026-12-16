@@ -70,6 +70,31 @@ class PianoMidiTest(unittest.TestCase):
         ons = [(t, n) for t, n, kind, _ in events(render(score(music))) if kind == "note_on"]
         self.assertEqual(ons, [(i*60, n) for i in range(16) for n in ((65, 69) if i % 2 else (64,))])
 
+    def test_explicit_repeats(self):
+        start = '<barline location="left"><repeat direction="forward"/></barline>'
+        end = '<barline location="right"><repeat direction="backward" times="3"/></barline>'
+        root = score(start + note("C", 6), note("G", 6) + end, note("F", 6))
+        midi = render(root)
+        self.assertEqual([n for t, n, kind, ch in events(midi) if kind == "note_on"],
+                         [60, 67, 60, 67, 60, 67, 65])
+        self.assertEqual(sum(m.time for m in midi.tracks[1]), 7*960)
+        for invalid in (score(start + note("C", 6)),
+                        score(start + note("C", 6), start + note("F", 6) + end)):
+            with self.assertRaises(ValueError):
+                render(invalid)
+
+    def test_graces_borrow_time_once_per_chord(self):
+        def grace(step, chord=False):
+            return note(step, 0, chord=chord).replace("<duration>0</duration>", "").replace(
+                "<note>", "<note><grace/>")
+        music = grace("E") + grace("G", True) + grace("F") + note("A", 6) + note("C", 6, chord=True)
+        midi = render(score(music))
+        self.assertEqual([(tick, n) for tick, n, kind, _ in events(midi) if kind == "note_on"],
+                         [(0, 64), (0, 67), (48, 65), (96, 69), (96, 60)])
+        self.assertEqual(sum(msg.time for msg in midi.tracks[1]), 960)
+        with self.assertRaisesRegex(ValueError, "following"):
+            render(score(note("D", 6) + grace("F")))
+
     def test_invalid_material(self):
         for notes in (note("E", 6, tie="start"), note("D", 6, tie="stop"),
                       note("C", 5), note("F", 6, trem="start"),

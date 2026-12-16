@@ -71,7 +71,7 @@ repeats or fill gaps by guessing. Report ambiguous readings in uncertainties.
     return Request("transcribe", prompt, READING, image)
 
 
-def _event_pitch(pitch):
+def event_pitch(pitch):
     step, alter, octave = pitch
     n = Fraction(alter)
     if n.denominator != 1 or abs(n) > 2:
@@ -79,35 +79,69 @@ def _event_pitch(pitch):
     return step + ("#" if n > 0 else "b") * int(abs(n)) + octave
 
 
-def candidates(path):
+def project(events):
+    return [{k: ev[k] for k in EVENT["properties"]} for ev in events]
+
+
+def core_events(score):
+    """Metadata-free projection for comparison and adjudication."""
+    return {m["ordinal"]: project(m["events"]) for m in score["measures"]}
+
+
+def candidates(path, *, piano_parts=False):
     """Read a visual result or one-part MusicXML/MXL without passing through metadata."""
     path = Path(path)
     if path.suffix.lower() == ".json":
-        data = json.loads(path.read_text(encoding="utf-8"))["result"]
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("format") == "piano-score-v1":
+            validate_reading(data, 1, len(data["measures"]))
+            return core_events(data)
+        data = data["result"]
         check_shape(data, READING)
         if not data["measures"]:
             raise ValueError("No measures")
         validate_reading(data, data["measures"][0]["ordinal"], len(data["measures"]))
         return {m["ordinal"]: m["events"] for m in data["measures"]}
-    root = compare_xml.load(path)
-    if len(root.findall("part")) != 1:
+    return xml_candidates(compare_xml.load(path), piano_parts=piano_parts)
+
+
+def xml_candidates(root, *, piano_parts=False, include_ties=False):
+    parts = root.findall("part")
+    split = len(parts) == 2 and piano_parts
+    if split:
+        # Audiveris can separate a piano system without a brace into two parts.
+        numbers = [[m.get("number") for m in p.findall("measure")] for p in parts]
+        times = [[(i, t.findtext("beats"), t.findtext("beat-type"))
+                  for i, m in enumerate(p.findall("measure")) for t in m.findall("attributes/time")]
+                 for p in parts]
+        if (not numbers[0] or numbers[0] != numbers[1] or times[0] != times[1]
+                or [p.findtext("measure/attributes/clef/sign") for p in parts] != ["G", "F"]
+                or any(n.text != "1" for n in root.findall(".//staves") + root.findall(".//note/staff"))
+                or root.find(".//transpose") is not None):
+            raise ValueError("Cannot align two single-staff parts as piano")
+    elif len(parts) != 1:
         raise ValueError("Select a single aligned piano part before adjudication")
     bars, _, _ = compare_xml.read(root, include_grace=True)
     result = {}
-    for (_, ordinal), (_, notes) in bars.items():
+    for (part, ordinal), (_, notes) in bars.items():
         events = []
         for staff, onset, duration, pitch, note in notes:
             if pitch is None and note.find("rest") is None:
                 raise ValueError("Unsupported unpitched note")
-            event = dict(staff=int(staff), voice=int(note.findtext("voice", "1")),
+            event = dict(staff=part if split else int(staff), voice=int(note.findtext("voice", "1")),
                          onset=str(onset), duration=str(duration),
-                         pitches=[_event_pitch(pitch)] if pitch else [])
+                         pitches=[event_pitch(pitch)] if pitch else [])
+            if include_ties:
+                for kind in ("start", "stop"):
+                    linked = any(t.get("type") == kind for t in note.findall("tie"))
+                    event["tie_"+kind] = list(event["pitches"]) if linked else []
             if note.find("chord") is not None and events and all(
                     events[-1][k] == event[k] for k in ("staff", "voice", "onset", "duration")):
-                events[-1]["pitches"].extend(event["pitches"])
+                for field in (["pitches", "tie_start", "tie_stop"] if include_ties else ["pitches"]):
+                    events[-1][field].extend(event[field])
             else:
                 events.append(event)
-        result[ordinal] = events
+        result.setdefault(ordinal, []).extend(events)
     return result
 
 

@@ -21,11 +21,32 @@ def ticks(quarters):
 
 
 def playback_order(measures):
-    """Return zero-based written ordinals. Only one whole-bar D.S. al Coda."""
+    """Unfold explicit repeat pairs or a single whole-bar D.S. al Coda."""
     marks = {}
+    order = []
+    start = None
+    repeated = False
     for i, measure in enumerate(measures):
-        if measure.find(".//repeat") is not None or measure.find(".//ending") is not None:
-            raise ValueError("Write out repeats and endings before export")
+        if measure.find(".//ending") is not None:
+            raise ValueError("Write out alternate endings before export")
+        order.append(i)
+        for line in measure.findall("barline"):
+            repeat = line.find("repeat")
+            if repeat is None:
+                continue
+            repeated = True
+            direction = repeat.get("direction")
+            location = line.get("location", "right")
+            if direction == "forward" and location == "left" and start is None:
+                start = i
+            elif direction == "backward" and location == "right" and start is not None:
+                count = int(repeat.get("times", "2"))
+                if not 2 <= count <= 32:
+                    raise ValueError("Unsupported repeat count")
+                order.extend(list(range(start, i+1)) * (count-1))
+                start = None
+            else:
+                raise ValueError("Expected explicit non-nested left/right repeat pairs")
         for sound in measure.iter("sound"):
             for name in ("dacapo", "fine", "forward-repeat", "time-only"):
                 if name in sound.attrib:
@@ -35,9 +56,13 @@ def playback_order(measures):
                     if name in marks:
                         raise ValueError(f"Multiple {name} marks")
                     marks[name] = (i, sound.get(name))
-    written = list(range(len(measures)))
+    if start is not None:
+        raise ValueError("Unclosed repeat")
     if not marks:
-        return written
+        return order
+    if repeated:
+        raise ValueError("Mixed repeat and jump instructions")
+    written = list(range(len(measures)))
     if len(marks) != 4:
         raise ValueError("Incomplete D.S. al Coda")
     (a, seg), (b, to), (c, ds), (d, coda) = (marks[k] for k in
@@ -45,6 +70,38 @@ def playback_order(measures):
     if not (a <= b < c < d and seg == ds and to == coda):
         raise ValueError("Invalid D.S. al Coda targets")
     return written[:c+1] + written[a:b+1] + written[d:]
+
+
+def grace_timing(events):
+    """Borrow 48 ticks per grace group from the following attack in its voice."""
+    pending = defaultdict(list)
+    shift = {}
+    for staff, t, dur, pitch, note in events:
+        voice = staff, note.findtext("voice", "1")
+        chord = note.find("chord") is not None
+        if note.find("grace") is not None:
+            if not pitch or note.find("tie") is not None or dur:
+                raise ValueError("Expected untied pitched grace notes")
+            if not chord:
+                pending[voice].append([])
+            if not pending[voice]:
+                raise ValueError("Orphan grace chord")
+            pending[voice][-1].append((pitch, note))
+            continue
+        if not chord:
+            groups = pending.pop(voice, [])
+            shift[voice] = Fraction(len(groups), 10)
+            if groups and (not pitch or shift[voice] >= dur):
+                raise ValueError("Grace group needs a longer following note")
+            for j, group in enumerate(groups):
+                for grace_pitch, grace in group:
+                    yield staff, t + Fraction(j, 10), Fraction(1, 10), grace_pitch, grace
+        delay = shift[voice]
+        if delay and note.find("tie[@type='stop']") is not None:
+            raise ValueError("Cannot borrow grace time from a tie continuation")
+        yield staff, t + delay, dur - delay, pitch, note
+    if pending:
+        raise ValueError("Grace group without a following attack")
 
 
 def attacks(events):
@@ -56,7 +113,7 @@ def attacks(events):
         marks = [(t, mark) for _, t, _, _, n in notes
                  for mark in n.findall("notations/ornaments/tremolo")]
         if not marks:
-            yield from notes
+            yield from grace_timing(notes)
             continue
         groups = defaultdict(list)
         for _, t, dur, pitch, note in notes:
@@ -74,12 +131,12 @@ def attacks(events):
 
 
 def render(root):
-    bars, issues, warnings = read(root)
+    bars, issues, warnings = read(root, include_grace=True)
     if issues or warnings:
         raise ValueError(f"Review staff timing first: {issues or warnings}")
     if len(root.findall("part")) != 1 or root.findtext("part/measure/attributes/staves") != "2":
         raise ValueError("Expected one piano part with two staves")
-    for tag in ("grace", "unpitched", "transpose", "octave-shift", "measure-repeat"):
+    for tag in ("unpitched", "transpose", "octave-shift", "measure-repeat"):
         if root.find(".//" + tag) is not None:
             raise ValueError(f"Unsupported {tag}")
     measures = root.findall("part/measure")

@@ -57,7 +57,12 @@ def prepare(args):
     if args.timeout <= 0 or (args.refresh and not args.send):
         raise ValueError("Use a positive timeout and only refresh with --send")
     if args.role == "engineer":
-        decisions = [json.loads(p.read_text(encoding="utf-8"))["result"] for p in args.decisions]
+        decisions = []
+        for path in args.decisions:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            decisions.extend(d["result"] for d in (data if isinstance(data, list) else [data]))
+        if not decisions:
+            raise ValueError("Supply one or more confirmed decisions")
         return tasks.engineer(decisions), tasks.validate_review
     image = render(args.pdf, args.page, args.clip)
     if args.role == "transcribe":

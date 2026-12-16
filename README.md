@@ -28,7 +28,44 @@ mkdir -p scores outputs
 ```
 
 See [Linux setup](references/linux-setup.md) for Audiveris. The comparator
-runs with the Python standard library. MIDI tests need mido from the virtual environment.
+runs with the Python standard library. Run the full test suite in the virtual environment.
+
+## Run the shared piano pipeline
+
+Run these commands in the project root with the virtual environment active.
+
+```sh
+source .venv/bin/activate
+python scripts/pipeline.py scores/example.pdf
+```
+
+The first run prepares local previews for missing readings. Inspect each
+page in the printed job directory. **The live command below sends every
+uncached rendered page to Codex, including any visible purchase watermark.**
+Only run it for material you intend to share. Use the crop workflow below
+for smaller requests. A PDF run needs the Codex CLI even for cache lookup.
+
+```sh
+python scripts/pipeline.py scores/example.pdf --send
+```
+
+The command reads the pages independently, saves the visual draft, runs
+Audiveris locally, compares the two readings and exports MusicXML and two
+piano tracks. It uses the ChatGPT login and consumes Codex usage. For
+an existing independent export, add `--omr outputs/example/source.mxl`.
+Use `--no-omr` for visual transcription only. Add `--adjudicate --limit 5`
+to request up to five advisory reviews of disputed bars. Each review can
+send the full page again with both event lists. No changes are automatic.
+
+Every run prints a new directory under `outputs/pipeline/`. Open
+`report.json` for uncertainties, timing checks, comparison and playback
+counts. `score.json` contains the editable transcription. A successful
+export writes `score.musicxml` and `score.mid`. Invalid timing leaves
+the reading available to correct. A failed OMR run reports a nonzero exit
+even if the visual draft exported successfully.
+
+See the [pipeline guide](references/pipeline.md) for reviewing disagreements,
+rebuilding locally, migrating older scores, regression checks and limits.
 
 ## Compare independent attempts
 
@@ -138,6 +175,7 @@ three-stroke tremolo can occupy an entire staff for one measure.
 
 This is practice playback. Place tempo, dynamics and meter changes at bar
 starts. Hairpins and accents use approximate velocities. Pedal, arpeggiation,
-fermata holds and tempo text are omitted. Write out other repeats first.
-Use a notation application for grace notes, partial bars, mid-bar changes
-or more complex navigation. Check the playback order against the source.
+fermata holds and tempo text are omitted.
+Explicit non-nested repeat pairs are supported. Each grace group borrows
+48 ticks from the next attack in the same voice. Use a notation application
+for partial bars, mid-bar changes or more complex navigation. Check the playback order against the source.

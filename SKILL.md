@@ -16,6 +16,15 @@ Prefer a local Linux environment (including WSL2 Ubuntu) with the agent, reposit
 
 Bootstrap dependencies once in a local `.venv` using `python -m pip install -r requirements.txt`. Check existing tools before installing, and log tool versions and extraction profile version. Install missing Audiveris in the local Linux environment as part of the requested workflow where permissions/network policy allow; request approval only when required by the host, and do not attempt to bypass sandbox, sudo or network restrictions. Never install on the user's Windows host from WSL without explicit permission. Do not claim installation or local-machine access in a cloud-only environment. Avoid repeated installation attempts after a concrete blocker.
 
+### Shared piano pipeline
+For new two-staff piano jobs use `scripts/pipeline.py` and the
+[review workflow](references/pipeline.md). Start with a local preview.
+Use live requests only for authorized pages. Save per-score readings,
+review decisions and corrections as private JSON. Keep printed details
+outside the supported event format in a separately reviewed MusicXML copy.
+Run `scripts/benchmark.py` when a private library manifest is available.
+Report export regression checks separately from new recognition tests.
+
 ### Optional Codex review
 See the README for `scripts/score_review.py`. Use local previews by default. Only send selected image and prompt data when authorized. For independent visual benchmarks, save a transcription before supplying any candidates. Compare aligned ordinals locally and review disputes against the original. Treat model decisions and proposed regression tests as suggestions. Keep private data out of reusable code.
 

@@ -19,3 +19,12 @@ measure recognition quality or verify a live Codex connection.
 voices sharing a key, measured chord tremolos and D.S. al Coda order. It
 also exercises rejection of incomplete ties and unsupported navigation.
 Run with the project virtual environment to include these tests.
+
+`test_pipeline.py` uses synthetic event data and blank PDFs with a simulated
+backend. It exercises page assembly, ties, polyphony, tuplets, rests, imported
+engraving, split OMR parts, preview and cache behavior, alignment checks,
+source-bound corrections and offline replay. The MIDI suite also covers
+explicit repeat counts and grace chords. These tests make no live requests.
+
+Run `python scripts/benchmark.py outputs/library.json` when a local library
+manifest is available. See [the benchmark format](../references/pipeline.md).
