@@ -25,6 +25,12 @@ outside the supported event format in a separately reviewed MusicXML copy.
 Run `scripts/benchmark.py` when a private library manifest is available.
 Report export regression checks separately from new recognition tests.
 
+### Page selection and notation checks
+- For authorized two-model readings, preview with `python scripts/pipeline.py INPUT.pdf --triage --omr INPUT.mxl`. Omit `--omr` to run Audiveris locally. The initial model is GPT-6.1 Terra. GPT-6.3 Astra reads pages that fail validation, disagree on bar count or fall below 75% bar agreement. A failed combined export can escalate the remaining pages. Review the actual model names and cache status. Keep reference XML out of transcription and routing.
+- Inspect the disputed bars even on retained pages. A passing page can contain wrong notes. At every page boundary check the active meter, key and clefs. In particular, 3/4 and 6/8 span the same duration. Check sustained ties against printed arcs and MIDI attacks.
+- Check printed tuplets independently of timing. For a calibrated Helsinki 6/8 layout, use `--helsinki-duplets` and verify `duplet_checks` against the PDF. An eighth-note duplet pair and two dotted eighths can play identically. Verify both 2-in-3 time modifications on every chord tone and bracket start/stop positions. Review uncertain groups manually. Preserve genuine dotted rhythms.
+- Inspect `ambiguous_pairs`, `page_changes`, `notation_comparison`, `alignment_warning` and `disagreements.json` before accepting a draft. Use the [pipeline guide](references/pipeline.md) for model overrides, replay and limits.
+
 ### Optional Codex review
 See the README for `scripts/score_review.py`. Use local previews by default. Only send selected image and prompt data when authorized. For independent visual benchmarks, save a transcription before supplying any candidates. Compare aligned ordinals locally and review disputes against the original. Treat model decisions and proposed regression tests as suggestions. Keep private data out of reusable code.
 
@@ -51,7 +57,7 @@ audiveris -batch -export -output OUTPUT_DIR -- INPUT.pdf
 
 On Windows, substitute the full path to the installed Audiveris launcher (e.g. Audiveris.bat) and quote paths. Verify `-help` for installed version; capture logs, exit status, and find the actual exported `.mxl`/`.musicxml` recursively under OUTPUT_DIR. Do not claim the cloud agent has access to the user's local machine. Never upload source music to external services without permission. Installation downloads are separate from source processing. If installation fails, report the blocker and the verification route actually used.
 
-Run `python scripts/compare_xml.py PRIMARY.musicxml SECONDARY.mxl --out comparison.json`. The comparator reports note counts, pitch / onset / duration disagreements by ordinal measure and part, staff coverage, and mark counts. It is not a full MusicXML validator; verify alignment before comparing if there are inserted/missing bars or mismatched part orders. Grace notes are omitted from comparison. Pickup and implicit bars are flagged separately. Check each relevant discrepancy against the PDF.
+Run `python scripts/compare_xml.py PRIMARY.musicxml SECONDARY.mxl --out comparison.json`. The comparator reports note counts, pitch / onset / duration disagreements by ordinal measure and part, staff coverage, and mark counts. It is not a full MusicXML validator; verify alignment before comparing if there are inserted/missing bars or mismatched part orders. The pitch and timing counters omit grace notes. The separate notation check includes grace events and reports written differences by bar for aligned one-part scores. Pickup and implicit bars are flagged separately. Check each relevant discrepancy against the PDF.
 
 Merge conservatively. Beams can be copied only when ordered chord/rest groups, written types, dots and voice/staff correspondence agree and beam transitions are balanced; ensure tuplets remain valid. Use OMR hairpins/articulations as candidates, visually verify against the PDF. Never overwrite a correct tuplet, tie, rhythm or pitch just to agree with the secondary engine. Do not import a spurious dynamic or marking. Recompare the merged output against the primary and explain every changed note/timing event.
 

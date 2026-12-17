@@ -3,6 +3,7 @@ from fractions import Fraction
 import json
 from pathlib import Path
 import re
+import xml.etree.ElementTree as ET
 
 import compare_xml
 from inference import Request, canonical, check_shape
@@ -107,6 +108,8 @@ def candidates(path, *, piano_parts=False):
 
 def xml_candidates(root, *, piano_parts=False, include_ties=False):
     parts = root.findall("part")
+    if piano_parts and len(parts) == 3:
+        return _alternating_piano_parts(root, parts, include_ties)
     split = len(parts) == 2 and piano_parts
     if split:
         # Audiveris can separate a piano system without a brace into two parts.
@@ -143,6 +146,41 @@ def xml_candidates(root, *, piano_parts=False, include_ties=False):
                 events.append(event)
         result.setdefault(ordinal, []).extend(events)
     return result
+
+
+def _alternating_piano_parts(root, parts, include_ties):
+    """Handle Audiveris switching between a grand staff and two single parts.
+
+    Accept only disjoint runs. Never choose among overlapping pitched parts.
+    """
+    groups = [p.findall("measure") for p in parts]
+    numbers = [[m.get("number") for m in group] for group in groups]
+    if (not numbers[0] or None in numbers[0] or len(set(numbers[0])) != len(numbers[0])
+            or not numbers[0] == numbers[1] == numbers[2]
+            or root.find(".//transpose") is not None
+            or [p.findtext("measure/attributes/staves", "1") for p in parts] != ["1", "1", "2"]):
+        raise ValueError("Cannot align alternating piano systems")
+    # Read each part independently to retain its own divisions and backups.
+    readings = []
+    for part in parts:
+        single = ET.Element("score-partwise")
+        single.append(part)
+        readings.append(xml_candidates(single, include_ties=include_ties))
+    clefs = [None, None]
+    merged = {}
+    for i, measures in enumerate(zip(*groups), 1):
+        for j in range(2):
+            clefs[j] = measures[j].findtext("attributes/clef/sign", clefs[j])
+        upper, lower, piano = (r[i] for r in readings)
+        active = [any(e["pitches"] for e in events) for events in (upper, lower, piano)]
+        if active == [False, False, True] and {e["staff"] for e in piano} == {1, 2}:
+            merged[i] = piano
+        elif (active == [True, True, False] and clefs == ["G", "F"]
+              and all(e["staff"] == 1 for e in upper + lower)):
+            merged[i] = upper + [dict(e, staff=2) for e in lower]
+        else:
+            raise ValueError(f"Ambiguous piano parts at measure {i}")
+    return merged
 
 
 def adjudicate(image, ordinal, a, b):

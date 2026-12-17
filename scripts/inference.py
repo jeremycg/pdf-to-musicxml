@@ -25,9 +25,30 @@ class Request:
     image: bytes | None = None
 
 
+@dataclass(frozen=True)
+class Generation:
+    result: dict
+    usage: dict
+
+
 class Backend(Protocol):
     def identity(self) -> dict: ...
-    def generate(self, request: Request) -> dict: ...
+    def generate(self, request: Request) -> dict | Generation: ...
+
+
+def token_usage(log):
+    """Keep only numeric counters from the CLI, never prompts or messages."""
+    fields = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens")
+    for line in reversed(log.splitlines()):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "turn.completed":
+            usage = event.get("usage")
+            if isinstance(usage, dict):
+                return {k: usage[k] for k in fields if type(usage.get(k)) is int and usage[k] >= 0}
+    return {}
 
 
 def check_shape(value, schema, path="result"):
@@ -81,7 +102,7 @@ class CodexExec:
             if status.returncode or "Logged in using ChatGPT" not in status.stdout + status.stderr:
                 raise RuntimeError("ChatGPT sign-in required. Check codex login status.")
             (folder / "schema.json").write_text(canonical(request.schema))
-            args = ["-a", "never", "exec", "--ephemeral", "--ignore-user-config",
+            args = ["-a", "never", "exec", "--json", "--ephemeral", "--ignore-user-config",
                     "--sandbox", "read-only", "--skip-git-repo-check",
                     "--disable", "shell_tool", "--disable", "plugins",
                     "--disable", "multi_agent", "-c", 'web_search="disabled"',
@@ -97,8 +118,20 @@ class CodexExec:
                 # CLI logs can echo the entire request. Never forward them to the console.
                 if "Read-only file system" in proc.stderr:
                     raise RuntimeError("Codex needs writable local state")
+                if any(x in (proc.stdout + proc.stderr).lower()
+                       for x in ("usage limit", "rate limit exceeded", "usage_limit_reached")):
+                    raise RuntimeError("Codex reported a usage limit")
                 raise RuntimeError(f"codex exec failed or omitted its result (exit {proc.returncode})")
-            return json.loads(answer.read_text(encoding="utf-8"))
+            return Generation(json.loads(answer.read_text(encoding="utf-8")), token_usage(proc.stdout))
+
+
+class InvalidResponse(ValueError):
+    """A generated response failed validation. Keep counters, never cache the answer."""
+
+    def __init__(self, message, key, usage):
+        super().__init__(message)
+        self.key = key
+        self.usage = usage
 
 
 def run(request: Request, backend: Backend, cache: Path, validate: Callable,
@@ -112,18 +145,32 @@ def run(request: Request, backend: Backend, cache: Path, validate: Callable,
     key = digest(canonical(meta).encode())
     path = cache / (key + ".json")
     hit = path.is_file() and not refresh
+    usage = {}
     if hit:
         saved = json.loads(path.read_text(encoding="utf-8"))
         if saved.get("request") != meta or "result" not in saved:
             raise ValueError("Invalid cache metadata. Use --refresh to regenerate.")
         data = saved["result"]
+        usage = saved.get("usage", {})
     elif send:
-        data = backend.generate(request)
+        try:
+            data = backend.generate(request)
+        except json.JSONDecodeError as exc:
+            raise InvalidResponse("Malformed JSON response", key, {}) from exc
+        if isinstance(data, Generation):
+            data, usage = data.result, data.usage
     else:
         return {"request": meta, "key": key, "status": "preview"}
-    check_shape(data, request.schema)
-    validate(data)
+    try:
+        check_shape(data, request.schema)
+        validate(data)
+    except ValueError as exc:
+        if hit:
+            raise
+        raise InvalidResponse(str(exc), key, usage) from exc
     record = {"request": meta, "result": data}
+    if usage:
+        record["usage"] = usage
     if not hit:
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
         payload = canonical(record).encode()

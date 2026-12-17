@@ -24,7 +24,7 @@ if args == ['--version']:
 if args == ['login', 'status']:
     print("Logged in using " + os.environ.get('AUTH_KIND', 'ChatGPT'), file=sys.stderr)
     sys.exit()
-assert 'exec' in args and '--ephemeral' in args and '--ignore-user-config' in args
+assert 'exec' in args and '--ephemeral' in args and '--ignore-user-config' in args and '--json' in args
 assert args[args.index('--sandbox') + 1] == 'read-only'
 assert args[-1] == '-' and 'resume' not in args
 prompt = sys.stdin.read()
@@ -34,6 +34,8 @@ assert set(schema["required"]) == set(schema["properties"])
 with open(os.environ['LOG_PATH'], 'a') as log:
     log.write(json.dumps([str(Path.cwd()), prompt]) + '\n')
 mode = os.environ.get('MODE')
+if mode == 'model':
+    assert args[args.index('--model')+1] == 'test-vision'
 if mode == 'fail':
     sys.exit(7)
 if mode == 'timeout':
@@ -57,6 +59,9 @@ else:
         assert '"A":' in prompt and '"B":' in prompt
         result = dict(verdict='uncertain', evidence='test crop', issue='dot')
 answer.write_text(json.dumps(result))
+if mode == 'usage':
+    print(json.dumps(dict(type="turn.completed", usage=dict(input_tokens=100, cached_input_tokens=12,
+                     output_tokens=55, reasoning_output_tokens=None, private_message="do not store"))))
 print("CLI output must not be parsed as the model response")
 """
 
@@ -81,6 +86,24 @@ class ReviewTests(unittest.TestCase):
     def call(self, **kwargs):
         return run(self.request, self.backend, self.cache,
                    lambda d: tasks.validate_reading(d, 1, 1), **kwargs)
+
+    def test_usage_is_generation_metadata_on_cache_hits(self):
+        with patch.dict(os.environ, MODE="usage"):
+            live = self.call(send=True)
+        self.assertEqual(live["usage"], dict(input_tokens=100, cached_input_tokens=12, output_tokens=55))
+        cached = self.call()
+        self.assertEqual(cached["usage"], live["usage"])
+        self.assertEqual(cached["status"], "cached")
+        self.assertNotIn("usage", self.call(send=True, refresh=True))
+
+    def test_explicit_model_passes_through_chatgpt_cli(self):
+        self.backend = CodexExec(model="test-vision")
+        with patch.dict(os.environ, MODE="model"):
+            result = self.call(send=True)
+        self.assertEqual(result["request"]["model"], "test-vision")
+        self.assertEqual(self.call()["status"], "cached")
+        self.backend = CodexExec()
+        self.assertEqual(self.call()["status"], "preview")
 
     def test_opt_in_cache_refresh_and_invalidation(self):
         self.assertEqual(self.call()["status"], "preview")

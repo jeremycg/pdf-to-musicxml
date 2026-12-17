@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compare partwise MusicXML/MXL with exact rational time; report, never merge."""
 import argparse, collections, json, zipfile, xml.etree.ElementTree as ET
+import notation_audit
 from fractions import Fraction as F
 from pathlib import Path
 
@@ -15,11 +16,12 @@ def load(path):
  if root.tag!='score-partwise':raise ValueError('Only score-partwise MusicXML supported')
  return root
 
-def read(root, *, include_grace=False):
+def read(root, *, include_grace=False, allow_pickup=False):
  bars={};issues=[];warnings=[]
  for pi,part in enumerate(root.findall('part'),1):
   div=1;meter={};staves=1
-  for mi,m in enumerate(part.findall('measure'),1):
+  measures=part.findall('measure');opening=None
+  for mi,m in enumerate(measures,1):
    k=(pi,mi);num=m.get('number',str(mi)); pos=F(0);last=None; events=[]; coverage=collections.defaultdict(list)
    for e in m:
     if e.tag=='attributes':
@@ -47,13 +49,22 @@ def read(root, *, include_grace=False):
      continue
     if d<=0:issues.append([pi,num,'nonpositive duration',staff,voice])
     coverage[staff].append((t,t+d));events.append((staff,t,d,p,e))
+   partial=None
+   if allow_pickup and mi in (1,len(measures)) and m.get('implicit')=='yes' and len(measures)>1:
+    ends={max((b for a,b in coverage[str(s)]),default=F(0)) for s in range(1,staves+1)}
+    expected=meter.get('all')
+    if len(ends)==1 and expected and len(meter)==1:
+     actual=ends.pop()
+     if mi==1 and 0<actual<expected:
+      opening=(expected,expected-actual);partial=actual
+     elif opening==(expected,actual):partial=actual
    for s in map(str,range(1,staves+1)):
     exp=meter.get(s,meter.get('all')); seg=sorted(coverage[s]);end=max((b for a,b in seg),default=F(0)); cursor=F(0); gaps=[]
     for a,b in seg:
      if a>cursor:gaps.append((str(cursor),str(a)))
      cursor=max(cursor,b)
     # Pickup or implicit measures can legitimately be short; report separately.
-    if exp is not None and end!=exp:
+    if exp is not None and end!=exp and end!=partial:
      target=warnings if m.get('implicit')=='yes' or (mi==1 and end<exp) else issues
      target.append([pi,num,'staff duration',s,str(end),str(exp)])
     if gaps:warnings.append([pi,num,'staff gaps (check explicit/implicit rests)',s,gaps])
@@ -72,8 +83,33 @@ def compare(a,b):
    if u!=v:diff.append({'part':k[0],'ordinal':k[1],'measure_a':a[k][0],'measure_b':b[k][0],'a_only':[(str(x),n) for x,n in (u-v).items()],'b_only':[(str(x),n) for x,n in (v-u).items()]})
   report[name]={'equal_measures':len(common)-len(diff),'common_note_events':match,'a_events':na,'b_events':nb,'differences':diff}
  report['unmatched_measures']={'a':sorted(a.keys()-b.keys()),'b':sorted(b.keys()-a.keys())};return report
-if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('primary');p.add_argument('secondary',nargs='?');p.add_argument('--out');args=p.parse_args();A=load(args.primary);a,ai,aw=read(A);r={'primary':stats(A,a,ai,aw)}
- if args.secondary:
-  B=load(args.secondary);b,bi,bw=read(B);r.update(secondary=stats(B,b,bi,bw),comparison=compare(a,b))
- s=json.dumps(r,indent=2);Path(args.out).write_text(s,encoding='utf-8') if args.out else print(s)
+
+
+def compare_notation(left, right):
+    return notation_audit.compare(left, read(left, include_grace=True)[0],
+                                  right, read(right, include_grace=True)[0])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("primary")
+    parser.add_argument("secondary", nargs="?")
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    primary = load(args.primary)
+    a, issues, warnings = read(primary)
+    report = {"primary": stats(primary, a, issues, warnings)}
+    if args.secondary:
+        secondary = load(args.secondary)
+        b, issues, warnings = read(secondary)
+        report.update(secondary=stats(secondary, b, issues, warnings),
+                      comparison=compare(a, b), notation=compare_notation(primary, secondary))
+    text = json.dumps(report, indent=2)
+    if args.out:
+        args.out.write_text(text, encoding="utf-8")
+    else:
+        print(text)
+
+
+if __name__ == "__main__":
+    main()

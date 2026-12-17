@@ -7,7 +7,7 @@ import tempfile
 
 import mido
 
-from compare_xml import load
+from compare_xml import compare_notation, load
 import piano_score
 import pipeline
 from review_tasks import candidates, core_events, differences
@@ -47,7 +47,10 @@ def check(case, base, dest):
     reviewed = core_events(saved)
     for field in ("visual", "omr"):
         if field in case:
-            report[field] = differences(reviewed, candidates(base / case[field], piano_parts=True))
+            path = base / case[field]
+            report[field] = differences(reviewed, candidates(path, piano_parts=True))
+            if path.suffix.lower() != ".json":
+                report[field]["notation"] = compare_notation(root, load(path))
     report["passed"] = report["notation_match"] and report["midi_timing_match"]
     return report
 

@@ -23,8 +23,20 @@ Run with the project virtual environment to include these tests.
 `test_pipeline.py` uses synthetic event data and blank PDFs with a simulated
 backend. It exercises page assembly, ties, polyphony, tuplets, rests, imported
 engraving, split OMR parts, preview and cache behavior, alignment checks,
-source-bound corrections and offline replay. The MIDI suite also covers
+source-bound corrections and offline replay. It also covers compact event
+decoding, setting inheritance, format-specific caches and page reviews
+with reordered or invalid answers. The MIDI suite also covers
 explicit repeat counts and grace chords. These tests make no live requests.
 
 Run `python scripts/benchmark.py outputs/library.json` when a local library
 manifest is available. See [the benchmark format](../references/pipeline.md).
+
+`test_notation.py` distinguishes dotted rhythms from explicitly marked
+duplets with equal timing, checks chords and stale position data, and
+rejects ambiguous page evidence. It also checks inherited meter and key,
+ties, chord order and misaligned notation inputs.
+
+The pipeline tests cover the inclusive 75% threshold, rejected responses,
+page counts, model separation, reuse of cached escalations, failed combined
+exports and interrupted inference. Blank PDF fixtures use a simulated
+backend. No live inference is required.

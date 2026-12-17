@@ -39,3 +39,27 @@ One private comparison covered 112 bars. Regular pitch content matched
 Audiveris in all bars and timing matched in 110. The two remaining bars
 contained dotted chords. All 18 grace notes agreed with a separate visual
 reading. Confidence is limited to the tested layout.
+
+## Helsinki eighth-note duplets
+
+The optional `--helsinki-duplets` PDF pass runs the bundled
+`references/helsinki_extract.py` on the same input in the private job.
+Use only after confirming the Helsinki and HelsinkiTextStd fonts, staff
+spacing close to 4.82 PDF points, treble and bass systems, common barlines,
+6/8 and a single rhythmic line on each staff. This extractor uses fixed
+geometry. Scaled pages, scans, mixed tuplets and cross-staff notation need
+separate calibration.
+
+A music-text “2” is a reason to check the page. The extractor pairs a label
+with nearby adjacent eighths on a staff. The pipeline requires matching
+page bar counts, complete extracted staff durations, balanced group endpoints
+and equal counts of labels and extracted groups. The visual reading must
+have two consecutive 3/4-quarter events in one voice at the extracted
+position. Any failed check leaves that page unchanged and reports a warning.
+Check the indicated pages visually, especially around empty regions,
+repeat signs, ledger lines and printed fingerings.
+
+A private replay restored all 35 groups across 23 bars. The 102 chord
+tones and 70 bracket endpoints matched the reviewed notation by staff and
+onset. MIDI bytes were identical before and after adding the groups.
+This single layout does not establish performance on other editions.

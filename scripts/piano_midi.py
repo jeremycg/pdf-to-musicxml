@@ -21,7 +21,7 @@ def ticks(quarters):
 
 
 def playback_order(measures):
-    """Unfold explicit repeat pairs or a single whole-bar D.S. al Coda."""
+    """Unfold section repeats or a single whole-bar D.S. al Coda."""
     marks = {}
     order = []
     start = None
@@ -34,9 +34,11 @@ def playback_order(measures):
             repeat = line.find("repeat")
             if repeat is None:
                 continue
-            repeated = True
             direction = repeat.get("direction")
             location = line.get("location", "right")
+            if not repeated and direction == "backward" and i > 0:
+                start = 0  # An opening section can omit its forward repeat.
+            repeated = True
             if direction == "forward" and location == "left" and start is None:
                 start = i
             elif direction == "backward" and location == "right" and start is not None:
@@ -46,7 +48,7 @@ def playback_order(measures):
                 order.extend(list(range(start, i+1)) * (count-1))
                 start = None
             else:
-                raise ValueError("Expected explicit non-nested left/right repeat pairs")
+                raise ValueError("Expected non-nested left/right repeat pairs")
         for sound in measure.iter("sound"):
             for name in ("dacapo", "fine", "forward-repeat", "time-only"):
                 if name in sound.attrib:
@@ -131,7 +133,7 @@ def attacks(events):
 
 
 def render(root):
-    bars, issues, warnings = read(root, include_grace=True)
+    bars, issues, warnings = read(root, include_grace=True, allow_pickup=True)
     if issues or warnings:
         raise ValueError(f"Review staff timing first: {issues or warnings}")
     if len(root.findall("part")) != 1 or root.findtext("part/measure/attributes/staves") != "2":
@@ -186,7 +188,11 @@ def render(root):
             if wedge.get("type") in ("crescendo", "diminuendo"):
                 change = 8 if wedge.get("type") == "crescendo" else -8
         length = max(t + dur for _, t, dur, _, _ in events)
-        for staff, onset, dur, pitch, note in attacks(events):
+        # Resolve ties before new attacks at the same instant, across voices.
+        def order_attack(event):
+            return event[1], event[-1].find("tie[@type='stop']") is None
+
+        for staff, onset, dur, pitch, note in sorted(attacks(events), key=order_attack):
             if pitch is None:
                 continue
             hand = int(staff)
@@ -198,8 +204,17 @@ def render(root):
             channel = channels[identity[:2]]
             ties = {t.get("type") for t in note.findall("tie")}
             if "stop" in ties:
-                if held.pop(identity, None) != start:
+                source = identity
+                if source not in held:
+                    # A chord can split into voices. Keep the original channel
+                    # until release and reject ambiguous unison continuations.
+                    matches = [k for k, (until, _) in held.items()
+                               if k[0] == hand and k[2] == key and until == start]
+                    if len(matches) == 1:
+                        source = matches[0]
+                if source not in held or held[source][0] != start:
                     raise ValueError(f"Disconnected tie {identity} in bar {i+1}")
+                _, channel = held.pop(source)
             else:
                 if identity in held:
                     raise ValueError(f"Missing tie stop in bar {i+1}")
@@ -208,7 +223,7 @@ def render(root):
                 tracks[hand].append((start, mido.Message("note_on", channel=channel,
                                     note=key, velocity=max(1, min(127, level)))))
             if "start" in ties:
-                held[identity] = end
+                held[identity] = end, channel
             else:
                 tracks[hand].append((end, mido.Message("note_off", channel=channel, note=key, velocity=0)))
         clock += ticks(length)

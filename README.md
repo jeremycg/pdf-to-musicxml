@@ -51,11 +51,34 @@ python scripts/pipeline.py scores/example.pdf --send
 
 The command reads the pages independently, saves the visual draft, runs
 Audiveris locally, compares the two readings and exports MusicXML and two
-piano tracks. It uses the ChatGPT login and consumes Codex usage. For
+piano tracks. Compact PDF readings keep explicit onsets and expand locally
+into the same editable JSON. Use `--page-format json` to reuse the original
+full-event cache. Each format has its own cache. Switching formats with
+`--send` can trigger a fresh reading.
+
+The command uses the ChatGPT login and consumes Codex usage. For
 an existing independent export, add `--omr outputs/example/source.mxl`.
 Use `--no-omr` for visual transcription only. Add `--adjudicate --limit 5`
-to request up to five advisory reviews of disputed bars. Each review can
-send the full page again with both event lists. No changes are automatic.
+to review up to five disputed bars across the score. Selected bars on
+the same page share one request containing that page and both sets of
+candidate events. No changes are automatic.
+
+For selective escalation, preview the two-model workflow locally first.
+
+```sh
+python scripts/pipeline.py scores/example.pdf --triage --omr outputs/example/source.mxl
+```
+
+Add `--send` only for authorized pages. Terra reads first and Astra handles
+invalid readings, different bar counts, and pages below 75% agreement with
+Audiveris. A failed export can escalate all remaining pages. Omitting
+`--omr` runs Audiveris locally before triage. Use `--review-model` to select
+a separate model for optional batched review.
+
+Check the notation report even when the pitches and timing agree. For a
+[calibrated Helsinki engraving](profiles/README.md), add
+`--helsinki-duplets` to preserve supported printed eighth-note duplets
+in 6/8. Without that option, detected Helsinki “2” labels prompt review.
 
 Every run prints a new directory under `outputs/pipeline/`. Open
 `report.json` for uncertainties, timing checks, comparison and playback

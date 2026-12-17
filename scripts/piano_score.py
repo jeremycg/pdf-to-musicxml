@@ -5,6 +5,7 @@ import math
 import xml.etree.ElementTree as ET
 
 import compare_xml
+import duplets
 from inference import Request, check_shape
 import review_tasks as tasks
 
@@ -146,8 +147,14 @@ def written_value(duration, meter):
     raise ValueError(f"Unsupported duration {duration}")
 
 
-def write_voice(m, events, length, div, meter):
-    pos = F(0)
+def write_voice(m, events, length, div, meter, *, allow_late=False, end=None, duplet_onsets=()):
+    pos = min(F(e["onset"]) for e in events) if allow_late else F(0)
+    if pos:
+        # Move the MusicXML cursor without inventing a printed rest.
+        forward = sub(m, "forward")
+        sub(forward, "duration", int(pos * div))
+        sub(forward, "voice", events[0]["voice"])
+        sub(forward, "staff", events[0]["staff"])
     remaining = 0
     group = None
     for ev in sorted(events, key=lambda e: (F(e["onset"]), F(e["duration"]))):
@@ -160,8 +167,10 @@ def write_voice(m, events, length, div, meter):
             raise ValueError("Repeated pitch within chord")
         if not set(ev["tie_start"] + ev["tie_stop"]).issubset(pitches):
             raise ValueError("Tie pitch absent from event")
-        full_rest = not pitches and dur == length
+        full_rest = not pitches and dur == length and m.get("implicit") != "yes"
         typ, dots, ratio = ("whole", 0, None) if full_rest else written_value(dur, meter)
+        if t in duplet_onsets and dur:
+            typ, dots, ratio = "eighth", 0, (2, 3)
         if remaining and group != (ratio, dur):
             raise ValueError("Mixed tuplet durations need review")
         boundary = None
@@ -196,6 +205,8 @@ def write_voice(m, events, length, div, meter):
                 mod = sub(note, "time-modification")
                 sub(mod, "actual-notes", ratio[0])
                 sub(mod, "normal-notes", ratio[1])
+                if ratio == (2, 3):
+                    sub(mod, "normal-type", typ)
             sub(note, "staff", ev["staff"])
             if ties or (boundary and not j):
                 nt = sub(note, "notations")
@@ -203,8 +214,9 @@ def write_voice(m, events, length, div, meter):
                     sub(nt, "tied", type=kind)
                 if boundary and not j:
                     sub(nt, "tuplet", type=boundary)
-    if remaining or pos != length:
-        raise ValueError(f"Incomplete tuplet or voice length {pos}, expected {length}")
+    expected = length if end is None else end
+    if remaining or pos != expected:
+        raise ValueError(f"Incomplete tuplet or voice length {pos}, expected {expected}")
 
 
 def to_xml(score):
@@ -222,20 +234,42 @@ def to_xml(score):
             if div > 15360:
                 raise ValueError("Excessive divisions")
     previous = {}
+    pickup = None
     for index, bar in enumerate(score["measures"], 1):
         m = sub(part, "measure", number=str(index))
         try:
             check_shape({k: bar[k] for k in PAGE_BAR["properties"]}, PAGE_BAR)
             length = directions(m, bar, previous, div)
+            explicit = duplets.confirmed_onsets(bar)
             voices = defaultdict(list)
             for event in bar["events"]:
                 voices[event["staff"], event["voice"]].append(event)
             if {hand for hand, _ in voices} != {1, 2}:
                 raise ValueError("Expected both piano staves")
+            ends = {key: max(F(e["onset"]) + F(e["duration"]) for e in events)
+                    for key, events in voices.items()}
+            if index == 1 and len(score["measures"]) > 1 and 0 < max(ends.values()) < length:
+                pickup = length = max(ends.values())
+                m.set("implicit", "yes")
+            elif (pickup and index == len(score["measures"])
+                  and bar["meter"] == score["measures"][0]["meter"]
+                  and max(ends.values()) + pickup == length):
+                length -= pickup
+                m.set("implicit", "yes")
+            # Require one continuous, full-length voice on each staff. A shorter
+            # voice can rejoin it at a written onset, without padding the bar.
+            anchors = defaultdict(set)
+            for key, events in voices.items():
+                if ends[key] == length and min(F(e["onset"]) for e in events) == 0:
+                    anchors[key[0]].update(F(e["onset"]) for e in events if F(e["duration"]))
+            cursor = F(0)
             for n, key in enumerate(sorted(voices)):
                 if n:
-                    sub(sub(m, "backup"), "duration", int(length * div))
-                write_voice(m, voices[key], length, div, bar["meter"])
+                    sub(sub(m, "backup"), "duration", int(cursor * div))
+                beats = anchors[key[0]]
+                cursor = ends[key] if 0 < ends[key] < length and ends[key] in beats else length
+                write_voice(m, voices[key], length, div, bar["meter"], allow_late=0 in beats, end=cursor,
+                            duplet_onsets=explicit.get(key, ()))
             if bar["repeat_end"]:
                 sub(sub(m, "barline", location="right"), "repeat", direction="backward",
                     times=str(bar["repeat_end"]))
@@ -255,7 +289,7 @@ def from_xml(root):
     if len(root.findall("part")) != 1:
         raise ValueError("Import one piano part")
     part = root.find("part")
-    bars, issues, warnings = compare_xml.read(root, include_grace=True)
+    bars, issues, warnings = compare_xml.read(root, include_grace=True, allow_pickup=True)
     if issues or warnings:
         raise ValueError(f"Review timing before import: {issues or warnings}")
     meta = dict(attributes=root.attrib, part=part.attrib,
@@ -320,7 +354,7 @@ def restore(score):
                     n.insert(index, ET.fromstring(text))
                 if (n.find("rest") is not None) != (p is None):
                     raise ValueError("Rest and note engraving disagree")
-    bars, issues, warnings = compare_xml.read(root, include_grace=True)
+    bars, issues, warnings = compare_xml.read(root, include_grace=True, allow_pickup=True)
     if issues or warnings:
         raise ValueError(f"Invalid imported timing: {issues or warnings}")
     for bar in score["measures"]:

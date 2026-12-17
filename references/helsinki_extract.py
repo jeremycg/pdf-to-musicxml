@@ -1,4 +1,5 @@
-import fitz, collections, math, json
+import pymupdf as fitz
+import json
 import argparse
 p=argparse.ArgumentParser();p.add_argument('pdf');p.add_argument('events_json');args=p.parse_args()
 D=fitz.open(args.pdf)
@@ -17,7 +18,7 @@ for pn,p in enumerate(D):
    if bb and b-bb[-1]<8:bb[-1]=b
    else:bb.append(b)
   bars=bb
-  if len(bars)!=4 and not (pn==10 and sy==3): print('BARS',pn+1,sy,bars)
+  if len(bars)!=4: print('BARS',pn+1,sy,bars)
   for a,b in zip(bars,bars[1:]):
    mm={'n':len(M)+1,'page':pn+1,'sys':sy,'a':a,'b':b,'hands':[],'clefs':[clefy,by]}
    for hi,cy in enumerate([clefy,by]):
